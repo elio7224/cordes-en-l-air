@@ -10,6 +10,10 @@
   #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0b0c10;text-align:center;padding:24px}
   #start p{max-width:34em;line-height:1.5;color:#aab}
   button{font:600 16px system-ui,sans-serif;border:0;border-radius:999px;padding:12px 26px;background:#fff;color:#000;cursor:pointer}
+  #start{overflow:auto;justify-content:safe center}
+  ol{max-width:32em;margin:0;padding-left:1.4em;text-align:left;line-height:1.45;color:#aab}
+  ol li{margin:6px 0} ol b{color:#fff}
+  #help{position:fixed;top:max(12px,env(safe-area-inset-top));left:12px;padding:8px 14px;font-size:13px;opacity:.85}
   #clear{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;padding:8px 16px;font-size:13px;opacity:.85}
   #hud{position:fixed;right:0;bottom:0;width:min(380px,66vw);background:rgba(8,9,10,.86);border:1px solid #333;font:11px/1.5 ui-monospace,Menlo,monospace;pointer-events:none}
   #hud header{display:flex;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #444;font-weight:700}
@@ -26,10 +30,18 @@
 <canvas id="c"></canvas>
 <div id="start">
   <h1>Cordes en l'air</h1>
-  <p>Pincez pouce et index des <b>deux mains</b>, écartez, puis relâchez : une corde reste dans le vide. Courte = aiguë, longue = grave. Donnez un coup d'index à travers pour la jouer.</p>
+  <ol>
+    <li><b>Installe-toi.</b> Pose le téléphone face à toi, contre un support, dans un endroit bien éclairé. Tes deux mains doivent être visibles.</li>
+    <li><b>Pince.</b> Joins le pouce et l'index de chaque main.</li>
+    <li><b>Tire la corde.</b> Écarte les mains. Près = note aiguë, loin = note grave.</li>
+    <li><b>Relâche.</b> Ouvre les doigts : la corde reste en place.</li>
+    <li><b>Joue.</b> Traverse la corde d'un coup d'index ou de majeur. Plus vite = plus fort.</li>
+    <li><b>Recommence.</b> 4 cordes maximum. «&nbsp;Effacer&nbsp;» les retire toutes.</li>
+  </ol>
   <button id="go">Activer la caméra</button>
   <p id="msg" role="alert"></p>
 </div>
+<button id="help" hidden aria-label="Afficher le tuto">?</button>
 <button id="clear" hidden>Effacer (C)</button>
 <div id="hud" hidden>
   <header><span>live tracking</span><span id="fps">– fps</span></header>
@@ -273,7 +285,9 @@ async function createLandmarker(){
   try { return await make('GPU'); } catch { return await make('CPU'); }
 }
 
+$('help').onclick = () => { $('start').hidden = false; };
 $('go').onclick = async () => {
+  if(landmarker){ $('start').hidden = true; return; }
   $('go').disabled = true; $('msg').textContent = 'Chargement…';
   try{
     initAudio(); ac.resume();
@@ -281,7 +295,8 @@ $('go').onclick = async () => {
     video.srcObject = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:1280}, height:{ideal:720}}, audio:false});
     await video.play();
     landmarker = await createLandmarker();
-    $('start').hidden = true; $('hud').hidden = false; $('clear').hidden = false;
+    $('start').hidden = true; $('hud').hidden = false; $('clear').hidden = false; $('help').hidden = false;
+    $('go').textContent = 'Reprendre'; $('go').disabled = false; $('msg').textContent = '';
     log('camera on', 'show your hands');
     requestAnimationFrame(loop);
   }catch(err){
