@@ -36,6 +36,7 @@
     <li><b>Tire la corde.</b> Écarte les mains. Près = note aiguë, loin = note grave.</li>
     <li><b>Lâche une main.</b> La note sonne. L'autre main, toujours pincée, peut encore étirer ou raccourcir la corde : la note change en direct.</li>
     <li><b>Lâche l'autre.</b> La corde reste en place.</li>
+    <li><b>Modifie.</b> Pince un bout d'une corde posée et tiens 2 secondes, le temps que l'anneau se remplisse. Déplace ta main, puis lâche.</li>
     <li><b>Joue.</b> Traverse la corde d'un coup d'index ou de majeur. Plus vite = plus fort.</li>
     <li><b>Recommence.</b> 4 cordes maximum. «&nbsp;Effacer&nbsp;» les retire toutes.</li>
   </ol>
@@ -65,9 +66,10 @@ const SCALE = [55,56,60,62,63,67,68,72,74,75,79,80,84,86,87,91];
 const NAMES = {0:'C',2:'D',3:'E♭',7:'G',8:'A♭'};
 const HUES = {0:300,2:55,3:185,7:42,8:255};
 const MAX_STRINGS = 4;
+const GRAB_MS = 2000;   // durée du pincement avant de reprendre une extrémité
 
 let W = 0, H = 0;
-let strings = [], sparks = [], hands = [], draft = null, held = null, nextId = 1;
+let strings = [], sparks = [], hands = [], draft = null, held = null, charge = null, nextId = 1;
 
 const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
 const mid = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
@@ -145,7 +147,7 @@ function stretch(pinching, now){
   const {s, end} = held, reach = Math.max(W,H)*0.25;
   let at = null, best = reach;
   for(const h of pinching){ const d = dist(h.at, s[end]); if(d < best){ best = d; at = h.at; } }
-  if(!at){ log('second hand lets go', `string stays ${noteName(s.midi)}`, 'note'); held = null; return; }
+  if(!at){ log('let go', `string stays ${noteName(s.midi)}`, 'note'); held = null; return; }
   s[end] = at;
   const pos = notePos(dist(s.a, s.b));
   // marge de 0.65 cran : évite que la note tremble entre deux voisines
@@ -153,6 +155,28 @@ function stretch(pinching, now){
     s.midi = SCALE[Math.round(pos)]; s.hue = HUES[s.midi%12]; s.last = now;
     pluck(s, .5, 500, now, false);
     log('stretching', `play ${noteName(s.midi)}`, 'note');
+  }
+}
+
+/* ---------- reprendre une corde posée : pincer près d'un bout et tenir ---------- */
+const grabRadius = () => Math.max(40, Math.min(W,H)*0.09);
+function regrab(pinching, now){
+  let found = null, best = grabRadius();
+  // on garde la cible en cours tant que le pincement reste dessus
+  if(charge && strings.includes(charge.s) && pinching.some(h => dist(h.at, charge.s[charge.end]) < best)) found = charge;
+  else for(const h of pinching) for(const s of strings) for(const end of ['a','b']){
+    const d = dist(h.at, s[end]);
+    if(d < best){ best = d; found = {s, end, t: now}; }
+  }
+  if(found && found !== charge) log(`pinch near ${noteName(found.s.midi)}`, 'hold to grab');
+  charge = found;
+  if(charge && now - charge.t >= GRAB_MS){
+    held = {s: charge.s, end: charge.end};
+    const p = held.s[held.end];
+    for(let i=0;i<30;i++) sparks.push({x:p.x, y:p.y, vx:(Math.random()-.5)*220, vy:(Math.random()-.5)*220, life:0.3+Math.random()*0.4, hue:held.s.hue});
+    pluck(held.s, .5, 500, now, false);
+    log('grabbed', `resize ${noteName(held.s.midi)}`, 'note');
+    charge = null;
   }
 }
 
@@ -174,8 +198,9 @@ function update(detected, now){
   free.forEach(() => log('hand left the picture'));
 
   const pinching = hands.filter(h => h.pinch);
+  if(!held && !draft) regrab(pinching, now); else charge = null;
   if(held) stretch(pinching, now);
-  else if(pinching.length === 2){
+  else if(pinching.length === 2 && !charge){
     const [a,b] = pinching.map(h => h.at).sort((p,q) => p.x-q.x);
     if(!draft) log('both hands pinch', 'pull a string');
     const midi = noteFor(dist(a,b));
@@ -264,6 +289,13 @@ function render(now, dt){
   g.globalCompositeOperation = 'source-over';
   for(const s of strings) drawString(s, now, now - s.hit < 1500 || s === held?.s);
   if(draft) drawString(draft, now, true);
+  // anneau de sécurité qui se remplit, puis anneau plein sur le bout tenu
+  const ring = (p, hue, k) => {
+    g.lineWidth = 5; g.strokeStyle = 'rgba(255,255,255,.25)'; g.beginPath(); g.arc(p.x,p.y,24,0,2*Math.PI); g.stroke();
+    g.strokeStyle = `hsl(${hue} 100% 72%)`; g.beginPath(); g.arc(p.x,p.y,24,-Math.PI/2,-Math.PI/2+2*Math.PI*k); g.stroke();
+  };
+  if(charge) ring(charge.s[charge.end], charge.s.hue, Math.min(1, Math.max(0, (now-charge.t)/GRAB_MS)));
+  if(held) ring(held.s[held.end], held.s.hue, 1);
   sparks = sparks.filter(p => (p.life -= dt) > 0);
   for(const p of sparks){
     p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 260*dt;
@@ -284,7 +316,7 @@ function resize(){
 }
 addEventListener('resize', resize); resize();
 
-function clearStrings(){ strings = []; sparks = []; held = null; draft = null; log('clear', 'no strings'); }
+function clearStrings(){ strings = []; sparks = []; held = null; charge = null; draft = null; log('clear', 'no strings'); }
 $('clear').onclick = clearStrings;
 addEventListener('keydown', e => { if(e.key.toLowerCase() === 'c') clearStrings(); });
 
